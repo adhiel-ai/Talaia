@@ -39,7 +39,7 @@ node tools/talaia-bank.js add lot.json
 
    L'eina posa identificadors, rota les opcions perquè la correcta no surti sempre al mateix lloc i no toca mai duplicades, conflictes ni repetides.
 
-4. Comprova (`node tools/talaia-bank.js stats`), obre l'app i publica:
+4. Comprova (`node tools/talaia-bank.js stats` i `node --test tests/data.test.js`), obre l'app i publica:
 
 ```
 git add index.html && git commit -m "Banc: N preguntes noves de ..." && git push

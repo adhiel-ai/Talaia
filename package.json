@@ -1,0 +1,10 @@
+{
+  "name": "talaia",
+  "private": true,
+  "description": "Talaia · preparació de la subprova de coneixements dels Mossos d'Esquadra (app d'un sol fitxer: index.html)",
+  "scripts": {
+    "test": "node --test tests/data.test.js",
+    "e2e": "node tests/e2e.js",
+    "stats": "node tools/talaia-bank.js stats"
+  }
+}
