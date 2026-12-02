@@ -1197,6 +1197,16 @@ function TlPickSpread(pool, k, fresh) {
 }
 function TlPill(on, label, onClick, key) { return Th("button", { key: key || label, className: "pill" + (on ? " on" : ""), onClick: onClick }, label); }
 function TlLab(t) { return Th("div", { className: "dim", style: { fontSize: 13, marginBottom: 8, fontWeight: 600 } }, t); }
+/* nota per aprovar (90, 80, 70, 60 o 50%): s'aplica a tots els exàmens (simulacre, proves oficials, examen per veu i prova de l'Estatut) i a les ratxes d'aprovats seguits */
+var TL_THRS = [90, 80, 70, 60, 50];
+function TlThr() { var v = +TlLS("talaia:thr"); return TL_THRS.indexOf(v) >= 0 ? v : 90; }
+window.TlThr = TlThr;
+function TlThrPicker(props) {
+  var d = TlR.useState(TlThr()), v = d[0], set = d[1];
+  return Th("div", null, TlLab("Nota per aprovar"),
+    Th("div", { className: "pill-wrap" }, TL_THRS.map(function (p) { return TlPill(v === p, p + "%", function () { TlLS("talaia:thr", String(p)); set(p); if (props.onChange) props.onChange(p); }, "thr" + p); })),
+    Th("div", { className: "faint", style: { fontSize: 12, marginTop: 6 } }, "S'aplica a tots els exàmens i a les ratxes d'aprovats seguits. Per defecte, 90%."));
+}
 function TlBig(v, col) { return Th("div", { style: { fontFamily: "'Space Mono',monospace", fontSize: 56, fontWeight: 700, color: col || "var(--gold-2)", lineHeight: 1, margin: "14px 0" } }, v); }
 function TlStat(v, l, col) { return Th("div", { className: "stat", key: l }, Th("div", { className: "v", style: col ? { color: col } : null }, v), Th("div", { className: "l" }, l)); }
 function TlFmt(x) { return (Math.round(x * 100) / 100).toFixed(2).replace(".", ","); }
@@ -1359,7 +1369,7 @@ function TlTest(props) {
 var TL_FMT = { oficial: { n: 30, sec: 35 * 60, l: "Oficial · 30 preguntes · 35 min" }, llarg: { n: 40, sec: 47 * 60, l: "Llarg · 40 preguntes · 47 min" } };
 function TlStreak(exams) {
   var s = 0, best = 0, cur = 0, apte = false;
-  (exams || []).forEach(function (x) { if (x.v !== 2) return; if (x.pass) { cur++; if (cur > best) best = cur; if (cur >= 3) apte = true; } else cur = 0; });
+  (exams || []).forEach(function (x) { if (x.v !== 2) return; if ((x.pct || 0) >= TlThr()) { cur++; if (cur > best) best = cur; if (cur >= 3) apte = true; } else cur = 0; });
   s = cur;
   return { cur: s, best: best, apte: apte };
 }
@@ -1389,7 +1399,7 @@ function TlSim(props) {
   var a10 = TlR.useState({}), flag = a10[0], setFlag = a10[1];
   var a11 = TlR.useState(function () { return TlRunLoad("sim"); }), saved = a11[0], setSaved = a11[1];
   var timer = TlR.useRef(null), Q = TlR.useRef([]), A = TlR.useRef([]), meta = TlR.useRef({});
-  var stk = TlStreak(e.exams);
+  var thrTick = TlR.useState(0), stk = TlStreak(e.exams);
   function start() {
     var F = TL_FMT[fmt], list = TlSimPool(scope, F.n).map(window.TlShufQ);
     Q.current = list; A.current = new Array(list.length).fill(null); meta.current = { fmt: fmt, scope: scope, t0: Date.now(), end: Date.now() + F.sec * 1000 };
@@ -1411,8 +1421,8 @@ function TlSim(props) {
       if (L[i] == null) K++; else if (L[i] === q.c) { C++; byA[a].ok++; byT[t].ok++; } else W++;
       TlRec(q.id, L[i] === q.c);
     });
-    var net = Math.max(0, C - W / 4), pct = list.length ? net / list.length * 100 : 0, nota = list.length ? net * 10 / list.length : 0, pass = pct >= 90;
-    var r = { t: Date.now(), total: list.length, correct: C, wrong: W, blank: K, score: net, pct: pct, nota: nota, pass: pass, v: 2, fmt: meta.current.fmt, scope: meta.current.scope, secs: Math.min((TL_FMT[meta.current.fmt] || TL_FMT.oficial).sec, Math.round((Date.now() - meta.current.t0) / 1000)) };
+    var net = Math.max(0, C - W / 4), pct = list.length ? net / list.length * 100 : 0, nota = list.length ? net * 10 / list.length : 0, pass = pct >= TlThr();
+    var r = { t: Date.now(), total: list.length, correct: C, wrong: W, blank: K, score: net, pct: pct, nota: nota, pass: pass, thr: TlThr(), v: 2, fmt: meta.current.fmt, scope: meta.current.scope, secs: Math.min((TL_FMT[meta.current.fmt] || TL_FMT.oficial).sec, Math.round((Date.now() - meta.current.t0) / 1000)) };
     upd(function (M) {
       var z = JSON.parse(JSON.stringify(M));
       z.quiz.seen = Array.from(new Set((z.quiz.seen || []).concat(list.map(function (q) { return q.id; })))).slice(-400);
@@ -1450,10 +1460,12 @@ function TlSim(props) {
         TlLab("Contingut"), Th("div", { className: "pill-wrap" }, TlPill(scope === "tots", "Tots els àmbits (com l'examen)", function () { setScope("tots"); }, "tots"),
           ["A", "B", "C", "D"].map(function (a) { return TlPill(scope === a, "Només " + a, function () { setScope(a); }, a); })),
         Th("div", { className: "divider" }),
+        Th(TlThrPicker, { onChange: function () { thrTick[1](function (x) { return x + 1; }); } }),
+        Th("div", { className: "divider" }),
         Th("div", { style: { fontSize: 14, lineHeight: 1.6 } },
           Th("div", null, "• Encert ", Th("b", null, "+1"), " · error ", Th("b", null, "−0,25"), " · en blanc 0 (com a la prova oficial)."),
           Th("div", null, "• Nota oficial sobre 10: (encerts − errors/4) × 10 / ", F.n, ". Mínim oficial: 4."),
-          Th("div", null, "• El teu objectiu: ", Th("b", null, "90% net"), " (", Math.ceil(F.n * 0.9), "/", F.n, "). ", Th("b", null, "Apte"), " després de 3 aprovats seguits."))),
+          Th("div", null, "• El teu objectiu: ", Th("b", null, TlThr() + "% net"), " (", Math.ceil(F.n * TlThr() / 100), "/", F.n, "). ", Th("b", null, "Apte"), " després de 3 aprovats seguits."))),
       Th("div", { className: "gap" }),
       Th("div", { className: "card center" },
         TlLab("Aprovats seguits"),
@@ -1489,7 +1501,7 @@ function TlSim(props) {
     Th("div", { className: "eyebrow" }, "Resultat del simulacre"),
     TlBig(Math.round(R.pct) + "%", R.pass ? "var(--verd-2)" : "var(--sang-2)"),
     Th("div", { className: "dim", style: { fontSize: 15 } }, "Nota oficial ", Th("b", { className: "mono" }, TlFmt(R.nota)), " / 10 · net ", Th("span", { className: "mono" }, TlFmt(R.score)), " / ", R.total),
-    Th("div", { style: { marginTop: 10, fontWeight: 700, color: R.pass ? "var(--verd-2)" : "var(--sang-2)" } }, R.pass ? "Aprovat (≥ 90%)" : "Per sota del 90%" + (R.nota >= 4 ? " · però per sobre del mínim oficial (4)" : "")),
+    Th("div", { style: { marginTop: 10, fontWeight: 700, color: R.pass ? "var(--verd-2)" : "var(--sang-2)" } }, R.pass ? "Aprovat (≥ " + (R.thr || 90) + "%)" : "Per sota del " + (R.thr || 90) + "%" + (R.nota >= 4 ? " · però per sobre del mínim oficial (4)" : "")),
     Th("div", { className: "mono", style: { fontSize: 13, marginTop: 6, color: "var(--gold-2)" } }, stk2.cur >= 3 ? "APTE · " + stk2.cur + " aprovats seguits" : "Aprovats seguits: " + stk2.cur + " / 3"),
     Th("div", { className: "gap" }),
     Th("div", { className: "stats", style: { maxWidth: 380, margin: "0 auto" } }, TlStat(R.correct, "Encerts", "var(--verd-2)"), TlStat(R.wrong, "Errades", "var(--sang-2)"), TlStat(R.blank, "En blanc", "var(--parch-dim)")),
@@ -1686,7 +1698,7 @@ function TlToday(props) {
   return Th("div", { className: "card tl-today", style: { marginBottom: 16 } },
     Th("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, flexWrap: "wrap" } },
       Th("span", { className: "eyebrow" }, "Avui"),
-      Th("span", { className: "mono", style: { fontSize: 12, color: stk.cur >= 3 ? "var(--verd-2)" : "var(--gold-2)" } }, stk.cur >= 3 ? "APTE · " + stk.cur + " simulacres ≥90%" : "Simulacres ≥90% seguits: " + stk.cur + "/3")),
+      Th("span", { className: "mono", style: { fontSize: 12, color: stk.cur >= 3 ? "var(--verd-2)" : "var(--gold-2)" } }, stk.cur >= 3 ? "APTE · " + stk.cur + " simulacres ≥" + TlThr() + "%" : "Simulacres ≥" + TlThr() + "% seguits: " + stk.cur + "/3")),
     started ? Th(TlR.Fragment, null,
       Th("div", { style: { display: "flex", gap: 18, alignItems: "flex-end", margin: "10px 0 6px", flexWrap: "wrap" } },
         big(nDue, "per repassar", nDue ? "var(--gold-2)" : "var(--verd-2)"),
@@ -1884,13 +1896,15 @@ function TlOficials(props) {
     Th("p", { className: "dim", style: { fontSize: 14, lineHeight: 1.5, marginTop: 8 } }, "Qüestionaris oficials de la subprova de coneixements amb la plantilla de correcció. «Examen» és amb temps i penalització; «Pràctica» et corregeix cada pregunta. Les opcions surten barrejades."),
     Th("div", { className: "explain", style: { marginTop: 12 } }, Th("span", { className: "lab" }, "Compte"), "Les preguntes d'actualitat i algunes dades (organigrames, càrrecs, xifres) eren correctes el dia de l'examen; poden haver canviat."),
     Th("div", { className: "gap" }),
+    Th("div", { className: "card" }, Th(TlThrPicker, null)),
+    Th("div", { className: "gap" }),
     saved ? Th(TlResumeCard, { run: saved, title: (D.exams.filter(function (z) { return z.k === saved.k; })[0] || {}).l + (saved.mode === "practica" ? " · pràctica" : ""), onResume: resume, onDrop: function () { TlRunClear("of"); setSaved(null); } }) : null,
     D.exams.map(function (x) {
       var h = hist[x.k] || [], last = h[h.length - 1];
       return Th("div", { key: x.k, className: "card", style: { marginBottom: 12 } },
         Th("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 } }, Th("b", { style: { fontSize: 16 } }, x.l), Th("span", { className: "faint mono", style: { fontSize: 12 } }, x.q.filter(function (q) { return !q.anul; }).length + " preg.")),
         x.d ? Th("div", { className: "faint", style: { fontSize: 12.5, marginTop: 2 } }, x.d) : null,
-        last ? Th("div", { className: "mono", style: { fontSize: 12.5, marginTop: 6, color: last.pct >= 90 ? "var(--verd-2)" : "var(--gold-2)" } }, "Última: " + Math.round(last.pct) + "% · nota " + TlFmt(last.nota) + " · " + h.length + " intents") : null,
+        last ? Th("div", { className: "mono", style: { fontSize: 12.5, marginTop: 6, color: last.pct >= TlThr() ? "var(--verd-2)" : "var(--gold-2)" } }, "Última: " + Math.round(last.pct) + "% · nota " + TlFmt(last.nota) + " · " + h.length + " intents") : null,
         Th("div", { className: "row", style: { marginTop: 10 } },
           Th("button", { className: "btn btn-ghost btn-sm", onClick: function () { start(x, "practica"); } }, "Pràctica"),
           Th("button", { className: "btn btn-gold btn-sm", onClick: function () { start(x, "examen"); } }, Th(Ar, null), " Examen")));
@@ -1913,7 +1927,8 @@ function TlOficials(props) {
   var R = out || { pct: 0, nota: 0, C: 0, W: 0, K: 0, net: 0, n: 0 };
   return Th("div", { className: "wrap section center" },
     Th("div", { className: "eyebrow" }, ex ? ex.l : "Resultat"),
-    TlBig(Math.round(R.pct) + "%", R.pct >= 90 ? "var(--verd-2)" : "var(--sang-2)"),
+    TlBig(Math.round(R.pct) + "%", R.pct >= TlThr() ? "var(--verd-2)" : "var(--sang-2)"),
+    Th("div", { style: { marginTop: 6, fontWeight: 700, color: R.pct >= TlThr() ? "var(--verd-2)" : "var(--sang-2)" } }, R.pct >= TlThr() ? "Aprovat (≥ " + TlThr() + "%)" : "Per sota del " + TlThr() + "%"),
     Th("div", { className: "dim", style: { fontSize: 15 } }, "Nota oficial ", Th("b", { className: "mono" }, TlFmt(R.nota)), " / 10 · ", R.nota >= 4 ? "hauries superat el mínim (4)" : "per sota del mínim (4)"),
     Th("div", { className: "gap" }),
     Th("div", { className: "stats", style: { maxWidth: 380, margin: "0 auto" } }, TlStat(R.C, "Encerts", "var(--verd-2)"), TlStat(R.W, "Errades", "var(--sang-2)"), TlStat(R.K, "En blanc", "var(--parch-dim)")),
@@ -1968,7 +1983,7 @@ function TlDifTips(D) {
   if (D.weak[1] && D.weak[1].r < 0.8) tips.push("Després: " + TlTemaShort(D.weak[1].t) + " (" + Math.round(D.weak[1].r * 100) + "%).");
   var lastEx = D.ex.length ? D.ex[D.ex.length - 1] : null;
   if (!lastEx || (lastEx.date && Date.now() - new Date(lastEx.date).getTime() > 7 * 864e5)) tips.push("Fes un simulacre oficial o una prova real aquesta setmana.");
-  if (D.stk.cur < 3) tips.push("Objectiu: 3 simulacres seguits amb un 90% o més (ara " + D.stk.cur + "/3).");
+  if (D.stk.cur < 3) tips.push("Objectiu: 3 simulacres seguits amb un " + TlThr() + "% o més (ara " + D.stk.cur + "/3).");
   if (D.untouched.length) tips.push("Temes encara sense practicar: " + D.untouched.slice(0, 6).join(", ") + ".");
   if (!tips.length) tips.push("Vas bé: mantén el repàs diari i un simulacre setmanal.");
   return tips;
@@ -1977,7 +1992,7 @@ function TlDifReport(D) {
   var d = new Date(), f = ("0" + d.getDate()).slice(-2) + "/" + ("0" + (d.getMonth() + 1)).slice(-2) + "/" + d.getFullYear();
   var L = ["INFORME TALAIA · " + f, "Per a Claude: «Claude, quines són les meves dificultats del temari?» (skill talaia-dificultats)."];
   L.push("Global: " + D.nAns + " respostes · " + (D.nAns ? Math.round(100 * (1 - D.nW / D.nAns)) : 0) + "% encerts · " + D.errs.length + " errades pendents · " + D.due + " per repassar avui");
-  L.push("Simulacres: " + (D.ex.length ? D.ex.map(function (x) { return Math.round(x.pct || 0) + "%"; }).join(", ") : "cap") + " · seguits ≥90%: " + D.stk.cur + "/3");
+  L.push("Simulacres: " + (D.ex.length ? D.ex.map(function (x) { return Math.round(x.pct || 0) + "%"; }).join(", ") : "cap") + " · seguits ≥" + TlThr() + "%: " + D.stk.cur + "/3");
   L.push("Temes més febles:");
   D.weak.slice(0, 8).forEach(function (z) { L.push("- " + TlTemaShort(z.t) + ": " + Math.round(z.r * 100) + "% (" + z.n + " respostes, " + z.err + " errades pendents)"); });
   if (!D.weak.length) L.push("- encara no hi ha prou respostes");
@@ -2012,7 +2027,7 @@ function TlDificultats(props) {
         TlStat(D.nAns ? Math.round(100 * (1 - D.nW / D.nAns)) + "%" : "–", "Encerts"),
         TlStat(D.errs.length, "Errades", D.errs.length ? "var(--sang-2)" : null),
         TlStat(D.due, "Per avui")),
-      Th("div", { className: "faint mono", style: { fontSize: 12, marginTop: 10, textAlign: "center" } }, "Simulacres: " + (D.ex.length ? D.ex.map(function (x) { return Math.round(x.pct || 0) + "%"; }).join(" · ") : "encara cap") + " · seguits ≥90%: " + D.stk.cur + "/3")),
+      Th("div", { className: "faint mono", style: { fontSize: 12, marginTop: 10, textAlign: "center" } }, "Simulacres: " + (D.ex.length ? D.ex.map(function (x) { return Math.round(x.pct || 0) + "%"; }).join(" · ") : "encara cap") + " · seguits ≥" + TlThr() + "%: " + D.stk.cur + "/3")),
     Th("div", { className: "card", style: { marginTop: 14 } },
       Th("div", { className: "eyebrow", style: { marginBottom: 8 } }, "Què et recomano ara"),
       Th("ol", { style: { margin: 0, paddingLeft: 18, fontSize: 14, lineHeight: 1.55 } }, tips.map(function (t, i) { return Th("li", { key: i, style: { marginBottom: 4 } }, t); })),
@@ -2212,7 +2227,7 @@ window.TLV_BANK=[];
       confirmEnd: 'Vols acabar l\'examen ara? Les preguntes sense respondre comptaran en blanc.',
       apte: 'Apte', notYet: 'Encara no',
       stats: function (E, v, k) { return E + ' encerts · ' + v + ' errors · ' + k + ' en blanc'; },
-      score: function (M, n) { return 'Puntuació ' + M + ' / ' + n + ' (llindar 90%)'; },
+      score: function (M, n) { return 'Puntuació ' + M + ' / ' + n + ' (llindar ' + (window.TlThr ? window.TlThr() : 90) + '%)'; },
       review: 'Escolta la correcció', stopRev: 'Atura la correcció', again: 'Torna-ho a provar',
       savedOk: 'Guardat a l\'expedient.', savedKo: 'No s\'ha pogut guardar a l\'expedient.', pracNote: 'Mode pràctica: no compta com a simulacre.',
       rvTitle: 'Revisió', youLbl: 'Tu: ', blankLbl: 'En blanc', corrLbl: 'Correcta: ', noErr: 'Cap error. Molt bé!',
@@ -2224,7 +2239,7 @@ window.TLV_BANK=[];
       sKo: function (L) { return 'Incorrecte. La resposta correcta és la ' + L + '.'; },
       sBlank: 'En blanc.',
       sDone: function (E, v, k, p) { return 'Examen acabat. ' + E + ' encerts, ' + v + ' errors i ' + k + ' en blanc. Nota: ' + p + ' per cent.'; },
-      sAbove: 'Per sobre del noranta per cent.', sBelow: 'Per sota del noranta per cent.',
+      sAbove: function (p) { return 'Per sobre del ' + p + ' per cent.'; }, sBelow: function (p) { return 'Per sota del ' + p + ' per cent.'; },
       sRvBlank: 'La vas deixar en blanc. ', sRvSaid: function (L) { return 'Vas dir la ' + L + '. '; },
       sRvCorr: function (L) { return 'La correcta és la ' + L + '.'; },
       sNone: 'No has fallat cap pregunta. Molt bé.'
@@ -2249,7 +2264,7 @@ window.TLV_BANK=[];
       confirmEnd: '¿Quieres terminar el examen ahora? Las preguntas sin responder contarán en blanco.',
       apte: 'Apto', notYet: 'Todavía no',
       stats: function (E, v, k) { return E + ' aciertos · ' + v + ' errores · ' + k + ' en blanco'; },
-      score: function (M, n) { return 'Puntuación ' + M + ' / ' + n + ' (umbral 90%)'; },
+      score: function (M, n) { return 'Puntuación ' + M + ' / ' + n + ' (umbral ' + (window.TlThr ? window.TlThr() : 90) + '%)'; },
       review: 'Escucha la corrección', stopRev: 'Detén la corrección', again: 'Vuelve a intentarlo',
       savedOk: 'Guardado en el expediente.', savedKo: 'No se ha podido guardar en el expediente.', pracNote: 'Modo práctica: no cuenta como simulacro.',
       rvTitle: 'Revisión', youLbl: 'Tú: ', blankLbl: 'En blanco', corrLbl: 'Correcta: ', noErr: '¡Ningún error! Muy bien.',
@@ -2260,7 +2275,7 @@ window.TLV_BANK=[];
       sKo: function (L) { return 'Incorrecto. La respuesta correcta es la ' + L + '.'; },
       sBlank: 'En blanco.',
       sDone: function (E, v, k, p) { return 'Examen terminado. ' + E + ' aciertos, ' + v + ' errores y ' + k + ' en blanco. Nota: ' + p + ' por ciento.'; },
-      sAbove: 'Por encima del noventa por ciento.', sBelow: 'Por debajo del noventa por ciento.',
+      sAbove: function (p) { return 'Por encima del ' + p + ' por ciento.'; }, sBelow: function (p) { return 'Por debajo del ' + p + ' por ciento.'; },
       sRvBlank: 'La dejaste en blanco. ', sRvSaid: function (L) { return 'Dijiste la ' + L + '. '; },
       sRvCorr: function (L) { return 'La correcta es la ' + L + '.'; },
       sNone: 'No has fallado ninguna pregunta. Muy bien.'
@@ -2524,7 +2539,7 @@ window.TLV_BANK=[];
     save();
     S.phase = 'done'; render();
     try { S.wl && S.wl.release(); } catch (e) {}
-    await speak(T().sDone(E, v, k, Math.round(Tt)) + ' ' + (Tt >= 90 ? T().sAbove : T().sBelow));
+    await speak(T().sDone(E, v, k, Math.round(Tt)) + ' ' + (Tt >= (window.TlThr ? window.TlThr() : 90) ? T().sAbove((window.TlThr ? window.TlThr() : 90)) : T().sBelow((window.TlThr ? window.TlThr() : 90))));
   }
 
   function save() {
@@ -2633,6 +2648,7 @@ window.TLV_BANK=[];
         '<div class="card"><div class="lb">' + t.lbN + '</div>' + seg('n', [[10, '10'], [24, t.n24], [40, '40']], S.n) + '</div>' +
         '<div class="card"><div class="lb">' + t.lbMode + '</div>' + seg('mode', [['exam', t.mExam], ['practice', t.mPrac]], S.mode) + '</div>' +
         '<div class="card"><div class="lb">' + t.lbRate + '</div>' + seg('rate', [[0.85, t.slow], [0.95, t.norm], [1.15, t.fast]], S.rate) + '</div>' +
+        '<div class="card"><div class="lb">Nota per aprovar / Nota para aprobar</div><div class="seg">' + [90, 80, 70, 60, 50].map(function (p) { return '<button data-act="thr" data-v="' + p + '" class="' + ((window.TlThr ? window.TlThr() : 90) === p ? 'on' : '') + '">' + p + '%</button>'; }).join('') + '</div></div>' +
         '<button class="go" data-act="start">' + t.go + '</button>' +
         '<p style="text-align:center;font-size:12px">' + t.perm + '</p>';
     } else if (S.phase === 'run') {
@@ -2658,7 +2674,7 @@ window.TLV_BANK=[];
         '<div class="ct"><button data-act="rep">' + t.rep + '</button><button data-act="skip">' + t.skip + '</button><button data-act="back">' + t.back + '</button>' +
         (S.paused ? '<button data-act="resume" style="background:#c9a23f;color:#1a1408;font-weight:700">' + t.resume + '</button>' : '<button data-act="pause">' + t.pause + '</button>') + '</div>';
     } else {
-      var r = S.res, apte = r.T >= 90;
+      var r = S.res, apte = r.T >= (window.TlThr ? window.TlThr() : 90);
       h += '<div class="top"><span class="ey">' + t.resultEy + '</span><button class="x" data-act="close">' + t.close + '</button></div>' +
         '<h1>' + (apte ? t.apte : t.notYet) + '</h1>' +
         '<div class="big">' + Math.round(r.T) + '%</div>' +
@@ -2704,6 +2720,7 @@ window.TLV_BANK=[];
       var k = b.getAttribute('data-k'), v = b.getAttribute('data-v');
       S[k] = (k === 'n' || k === 'rate') ? Number(v) : v; render();
     }
+    else if (act === 'thr') { try { localStorage.setItem('talaia:thr', b.getAttribute('data-v')); } catch (e) {} render(); }
     else if (act === 'start') start();
     else if (act === 'close') closeUI();
     else if (act === 'end') { if (confirm(T().confirmEnd)) finish(); }
@@ -2755,7 +2772,7 @@ window.TLV_BANK=[];
       flip: 'Toca per girar', know: 'Ho sé', again: 'Repassar', only: 'Només pendents', all: 'Totes', shuffle: 'Barreja', reset: 'Reinicia',
       known: 'sabudes', noPend: 'No et queden cartes pendents. Molt bé!', card: 'Carta',
       qTitle: 'Prova de preguntes', qDesc: 'Preguntes sobre el text de l\'Estatut. Les opcions es barregen cada vegada.', mode: 'Mode', exam: 'Examen', prac: 'Pràctica', n: 'Preguntes', total: 'totes',
-      examD: 'Sense resposta fins al final. Puntuació: encerts − errors/3. Apte a partir del 90 %.', pracD: 'Corregeix al moment i explica la resposta.',
+      examD: 'Sense resposta fins al final. Puntuació: encerts − errors/3. Apte segons la nota per aprovar triada.', pracD: 'Corregeix al moment i explica la resposta.',
       start: 'Comença', q: 'Pregunta', blank: 'Deixa en blanc', nextQ: 'Següent', prevQ: 'Anterior', finish: 'Finalitza', check: 'Respon', 
       ok: 'Correcte', ko: 'Incorrecte', ans: 'Resposta correcta', res: 'Resultat', hit: 'Encerts', miss: 'Errors', blk: 'En blanc', score: 'Nota',
       apte: 'APTE', noapte: 'NO APTE', review: 'Errors i blancs', seeArt: "Veure l'article", again2: 'Torna-ho a provar', hist: 'Historial', none: 'Encara no hi ha proves.', confirmEnd: 'Hi ha preguntes sense respondre. Finalitzar?', lang: 'Idioma' },
@@ -2768,7 +2785,7 @@ window.TLV_BANK=[];
       flip: 'Toca para girar', know: 'Lo sé', again: 'Repasar', only: 'Solo pendientes', all: 'Todas', shuffle: 'Barajar', reset: 'Reiniciar',
       known: 'sabidas', noPend: 'No te quedan tarjetas pendientes. ¡Muy bien!', card: 'Tarjeta',
       qTitle: 'Prueba de preguntas', qDesc: 'Preguntas sobre el texto del Estatuto. Las opciones se mezclan cada vez.', mode: 'Modo', exam: 'Examen', prac: 'Práctica', n: 'Preguntas', total: 'todas',
-      examD: 'Sin respuesta hasta el final. Puntuación: aciertos − errores/3. Apto desde el 90 %.', pracD: 'Corrige al momento y explica la respuesta.',
+      examD: 'Sin respuesta hasta el final. Puntuación: aciertos − errores/3. Apto según la nota para aprobar elegida.', pracD: 'Corrige al momento y explica la respuesta.',
       start: 'Empezar', q: 'Pregunta', blank: 'Dejar en blanco', nextQ: 'Siguiente', prevQ: 'Anterior', finish: 'Finalizar', check: 'Responder',
       ok: 'Correcto', ko: 'Incorrecto', ans: 'Respuesta correcta', res: 'Resultado', hit: 'Aciertos', miss: 'Errores', blk: 'En blanco', score: 'Nota',
       apte: 'APTO', noapte: 'NO APTO', review: 'Errores y blancos', seeArt: 'Ver el artículo', again2: 'Volver a probar', hist: 'Historial', none: 'Aún no hay pruebas.', confirmEnd: 'Hay preguntas sin responder. ¿Finalizar?', lang: 'Idioma' }
@@ -3061,6 +3078,7 @@ window.TLV_BANK=[];
       h += '<div class="card"><div class="lb">' + T.mode + '</div><div class="seg"><button data-act="qmode" data-v="exam" class="' + (q.mode === 'exam' ? 'on' : '') + '">' + T.exam + '</button><button data-act="qmode" data-v="prac" class="' + (q.mode === 'prac' ? 'on' : '') + '">' + T.prac + '</button></div>' +
         '<p class="nt">' + (q.mode === 'exam' ? T.examD : T.pracD) + '</p></div>';
       h += '<div class="card"><div class="lb">' + T.n + '</div><div class="seg">' + [20, 40, 80, 0].map(function (v) { return '<button data-act="qn" data-v="' + v + '" class="' + (q.n === v ? 'on' : '') + '">' + (v ? v : T.total) + '</button>'; }).join('') + '</div></div>';
+      h += '<div class="card"><div class="lb">Nota per aprovar / Nota para aprobar</div><div class="seg">' + [90, 80, 70, 60, 50].map(function (p) { return '<button data-act="qthr" data-v="' + p + '" class="' + ((window.TlThr ? window.TlThr() : 90) === p ? 'on' : '') + '">' + p + '%</button>'; }).join('') + '</div></div>';
       h += '<button class="go" data-act="qstart">' + T.start + '</button>';
       h += '<div class="card"><div class="lb">' + T.hist + '</div>' + (ST.hist.length ? ST.hist.slice(0, 6).map(function (e) {
         var d = new Date(e.t); return '<div class="hr"><span>' + d.toLocaleDateString() + ' · ' + (e.mode === 'exam' ? T.exam : T.prac) + '</span><b>' + e.correct + '/' + e.total + ' · ' + e.pct + ' %</b></div>'; }).join('') : '<p class="nt">' + T.none + '</p>') + '</div>';
@@ -3091,7 +3109,7 @@ window.TLV_BANK=[];
       if (q.mode === 'exam') h += '<div class="nav"><button class="x" data-act="qblank">' + T.blank + '</button><button class="x" data-act="qfin">' + T.finish + '</button></div>';
       return h;
     }
-    var r = q.res, pass = r.pct >= 90;
+    var r = q.res, pass = r.pct >= (window.TlThr ? window.TlThr() : 90);
     h += '<h2>' + T.res + '</h2><div class="card big"><div class="bn ' + (pass ? 'g' : 'r') + '">' + r.pct + ' %</div><div class="lb">' + (pass ? T.apte : T.noapte) + '</div>' +
       '<div class="hr"><span>' + T.hit + '</span><b>' + r.correct + '</b></div><div class="hr"><span>' + T.miss + '</span><b>' + r.wrong + '</b></div><div class="hr"><span>' + T.blk + '</span><b>' + r.blank + '</b></div></div>';
     var bad = q.items.map(function (it, i) { return i; }).filter(function (i) { return q.ans[i] !== posOfCorrect(q.items[i]); });
@@ -3184,6 +3202,7 @@ window.TLV_BANK=[];
       case 'cyes': case 'cno': answerCard(act === 'cyes'); if (c.voice && c.phase === 'run') { render(); return vloop(); } if (c.phase === 'end') vstop(); return render();
       case 'cstop': case 'chome': vstop(); c.phase = 'home'; return render();
       case 'creset': if (window.confirm(t().resetQ)) { ST.lei = {}; saveST(); } return render();
+      case 'qthr': try { localStorage.setItem('talaia:thr', v); } catch (e) {} return render(true);
       case 'qmode': q.mode = v; return render(true);
       case 'qn': q.n = +v; return render(true);
       case 'qstart': return startQuiz();

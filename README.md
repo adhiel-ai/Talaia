@@ -19,6 +19,10 @@ App d'estudi per a la subprova de coneixements dels Mossos d'Esquadra. És un so
 3. L'app (React, empaquetada). La part final és llegible i editable: Test, Simulacre, Repàs, Proves oficials, Dificultats.
 4. Mòduls independents: Examen per veu, Estatut, Material de suport, traducció CA → ES, paraules clau, accessibilitat i teclat (`v4`).
 
+## Nota per aprovar
+
+Es tria a 90, 80, 70, 60 o 50% (per defecte 90%) i es desa a `talaia:thr`. S'aplica al Simulacre, a les Proves oficials, a l'Examen per veu i a la prova de l'Estatut, i a la ratxa d'aprovats seguits (compta els simulacres amb un percentatge igual o superior a la nota triada).
+
 ## Dades de l'usuari
 
 Tot el progrés es desa al `localStorage` del dispositiu amb claus `talaia:*`. No s'envia enlloc. Es pot exportar i importar des de «Repàs». Un simulacre o una prova oficial a mig fer es desa a `talaia:run:*` i es pot reprendre.
